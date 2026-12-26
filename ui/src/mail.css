@@ -1,14 +1,39 @@
 /* The shared theme (both palettes: `:root` light, `.dark` dark; which one holds is the person's preference, applied
    to the root by common-lib `preferences`), and what a mail page has no shared token for. */
-@import "../../../../shared-ui/styles/globals.css";
+/* Keep the four shared-ui palette variables used here local to the package. */
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+html {
+    line-height: 1.5;
+}
+button,
+input,
+textarea {
+    margin: 0;
+    padding: 0;
+}
+[hidden] {
+    display: none !important;
+}
 
 :root {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --border: oklch(0.922 0 0);
     --accent: oklch(0.5 0.17 255);
     --accent-fg: oklch(0.99 0 0);
     --chosen: oklch(0.95 0.02 255);
     --warn: oklch(0.5 0.16 30);
 }
 .dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --border: oklch(1 0 0 / 10%);
     --accent: oklch(0.68 0.14 250);
     --accent-fg: oklch(0.15 0 0);
     --chosen: oklch(0.28 0.04 255);

@@ -324,6 +324,10 @@ describe("what the person is told", () => {
 
     it("is laid out as one column on a narrow frame: the list, and then the letter", () => {
         const css = cssSource;
+        expect(css).not.toMatch(/@import/);
+        for (const token of ["background", "foreground", "muted-foreground", "border"]) {
+            expect(css.split("--" + token + ":")).toHaveLength(3);
+        }
         const narrow = css.slice(css.indexOf("@media (max-width: 700px)"));
         expect(narrow).toContain("grid-template-columns: 1fr;");
         expect(narrow).toMatch(/\.mail\[data-view="letter"\] \.list,[\s\S]*display: none;/);
