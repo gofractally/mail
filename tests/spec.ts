@@ -4,21 +4,28 @@ type Test = { name: string; run: Work; setup: Work[]; cleanup: Work[] };
 const suites = new Map<string, Test[]>();
 let assertions = 0;
 
-function equal(a: any, b: any): boolean {
+function equal(a: unknown, b: unknown): boolean {
     if (Object.is(a, b)) return true;
     if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
-    if (Array.isArray(a) !== Array.isArray(b) || a.length !== b.length) return false;
+    const left = a as Record<string, unknown>;
+    const right = b as Record<string, unknown>;
+    if (Array.isArray(a) !== Array.isArray(b) || left.length !== right.length) return false;
     if (typeof Node !== "undefined" && (a instanceof Node || b instanceof Node)) return false;
     // Match Vitest's non-strict toEqual on absent optional fields.
-    const keys = Object.keys(a).filter(k => a[k] !== undefined);
-    return keys.length === Object.keys(b).filter(k => b[k] !== undefined).length && keys.every((k) => Object.hasOwn(b, k) && equal(a[k], b[k]));
+    const keys = Object.keys(left).filter(k => left[k] !== undefined);
+    return keys.length === Object.keys(right).filter(k => right[k] !== undefined).length && keys.every((k) => Object.hasOwn(b, k) && equal(left[k], right[k]));
 }
 function show(value: unknown) {
     try {
         return (JSON.stringify(value, (_k, v) => typeof v === "bigint" ? v + "n" : v) ?? String(value)).slice(0, 350);
     } catch { return String(value); }
 }
-function check(value: any, negative = false, context = "") {
+function check(value: unknown, negative = false, context = "") {
+    const includes = (item: unknown) => {
+        if (typeof value === "string") return value.includes(String(item));
+        if (Array.isArray(value)) return value.includes(item);
+        throw Error("Expected a string or array, received " + show(value));
+    };
     const assert = (ok: boolean, label: string) => {
         assertions++;
         if (negative === ok) throw Error((context ? context + " — " : "") + "Expected " + show(value) + (negative ? " not " : " ") + label);
@@ -27,16 +34,16 @@ function check(value: any, negative = false, context = "") {
         get not(): ReturnType<typeof check> { return check(value, !negative, context); },
         toEqual: (v: unknown) => assert(equal(value, v), "to equal " + show(v)),
         toBe: (v: unknown) => assert(Object.is(value, v), "to be " + show(v)),
-        toMatch: (v: string | RegExp) => assert(typeof v === "string" ? value.includes(v) : v.test(value), "to match " + v),
-        toHaveLength: (length: number) => assert(value?.length === length, "to have length " + length),
-        toBeGreaterThan: (v: number) => assert(value > v, "to be greater than " + v),
+        toMatch: (v: string | RegExp) => assert(typeof v === "string" ? includes(v) : v.test(String(value)), "to match " + v),
+        toHaveLength: (length: number) => assert((value as {length?: number} | null)?.length === length, "to have length " + length),
+        toBeGreaterThan: (v: number) => assert(typeof value === "number" && value > v, "to be greater than " + v),
         toBeNull: () => assert(value === null, "to be null"),
         toBeTruthy: () => assert(Boolean(value), "to be truthy"),
         toBeUndefined: () => assert(value === undefined, "to be undefined"),
-        toContain: (v: any) => assert(value.includes(v), "to include " + show(v)),
+        toContain: (v: unknown) => assert(includes(v), "to include " + show(v)),
     };
 }
-const expect = (value: any, label?: string) => check(value, false, label);
+const expect = (value: unknown, label?: string) => check(value, false, label);
 
 export function suite(file: string) {
     const tests: Test[] = [];
