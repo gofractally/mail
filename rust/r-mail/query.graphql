@@ -1,0 +1,18 @@
+type Query {
+  """
+  The accounts with a notice AT the asker, at most 100 at a time;
+  `after`: the `endCursor` of the page before. Nobody signed in:
+  none.
+  """
+  notices(after: String): NoticePage
+  "Whether the asker's own notice is at `to`. Nobody signed in: false."
+  noticed(to: String!): Boolean!
+}
+
+type NoticePage {
+  "Who has letters for the asker, by name's number."
+  from: [String!]!
+  hasNextPage: Boolean!
+  "What to pass as `after` for the next page."
+  endCursor: String!
+}

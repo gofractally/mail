@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "interfaces": {
+    "accounts": {
+      "sha256": "fb6792a9f45e35316fc6e475f5d70a78b3ecbc6d8305abb24d1e0a62a51f0f97",
+      "methods": [
+        "exists"
+      ]
+    },
+    "ipfs": {
+      "sha256": "e682c4e67ac032ea6d991cf9dc3c9bda6b427d914356928dc5b6165ef2c11c26",
+      "methods": [
+        "put",
+        "setPath"
+      ]
+    },
+    "key-roots": {
+      "sha256": "ec974871b954d8d5d66a28bfcb3393f211649312fb572cb9f29166037b394b58",
+      "methods": []
+    }
+  },
+  "libraries": {}
+}
