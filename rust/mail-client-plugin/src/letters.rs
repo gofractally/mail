@@ -173,7 +173,11 @@ pub fn added(held: Option<&[u8]>, sealed: Sealed) -> Result<Vec<u8>, String> {
                 .to_string()
         })?,
     };
-    outbox.letters.push(sealed);
+    // A retry carries identical boxes. Match the complete pair without
+    // exposing the private letter ID or opening earlier letters.
+    if !outbox.letters.contains(&sealed) {
+        outbox.letters.push(sealed);
+    }
     let mut packed = psio::to_pssz(&outbox);
     while packed.len() > MAX_OUTBOX && outbox.letters.len() > 1 {
         outbox.letters.remove(0);

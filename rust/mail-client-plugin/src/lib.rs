@@ -28,7 +28,7 @@ pub use mail_client_api as api;
 pub mod letters;
 
 use api::{ApiHandler, Inbox, Message, Outbox, ReadState, Sent, MAX_READ, OWN_COPY, OWN_KEY};
-use ipfs_client_api as files;
+use ipfs_client_api::{self as files, apps::WriteIf};
 use key_roots_client_api as roots;
 use psibase_client_plugin::host::{self, AppKey, DecapItem, MAX_APP_ITEMS};
 use psibase_client_plugin::{envelope, kind, Error, Remote, Result, Table};
@@ -86,6 +86,33 @@ fn random() -> Result<[u8; 32]> {
 fn files() -> files::apps::api::Proxy<Remote> {
     // (Files asks the person, once, whether Mail may keep files for the account: no time of the plugin's.)
     files::apps::api::Proxy(Remote::new(files::SERVICE).timeout(0))
+}
+
+/// Only a definite version conflict permits a retry. Reuse both sealed
+/// copies (and the ID inside them) even if a different device wins twice.
+async fn append_letter(path: String, sealed: api::Sealed) -> Result<()> {
+    const MAX_WRITES: usize = 3;
+    for attempt in 0..=MAX_WRITES {
+        let held = files().app_file(path.clone()).await?;
+        let was = held.as_ref().map(|file| file.id);
+        let bytes = held.as_ref().map(|file| file.bytes.as_slice());
+        let next = letters::added(bytes, sealed.clone()).map_err(Error::new)?;
+        // Also check the final conflict for an already committed delivery.
+        if bytes == Some(next.as_slice()) {
+            return Ok(());
+        }
+        if attempt == MAX_WRITES {
+            break;
+        }
+        match files().app_write_if(path.clone(), next, was).await? {
+            WriteIf::Written(_) => return Ok(()),
+            // The reported ID alone cannot authorize a write built from old bytes.
+            WriteIf::Changed(_) => continue,
+        }
+    }
+    Err(Error::new(
+        "The outbox changed repeatedly. Check Sent and try again.",
+    ))
 }
 
 // ---- the service: the action's arguments, the queries and their answers ----
@@ -367,11 +394,8 @@ impl ApiHandler for Mail {
             transaction.add("notify", notify_action(&to)?);
             transaction.submit().await?;
         }
-        // THE FILE for this receiver, with the letter added: one write.
         let path = api::outbox_path(&to).ok_or_else(|| Error::new("not an account's name"))?;
-        let held = files().app_read(path.clone()).await?;
-        let file = letters::added(held.as_deref(), sealed).map_err(Error::new)?;
-        files().app_write(path, file).await?;
+        append_letter(path, sealed).await?;
         Ok(Sent {
             state: api::sent::SENT,
             id: letters::hex(&id),

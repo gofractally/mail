@@ -18,6 +18,8 @@ python3 native/test.py --psibase "$PSIBASE"
 
 The native suites cover sending, replies, permissions, malformed input, readable and hashed account names, file handling and CLI navigation. One upstream case about addressing a recipient by account number remains marked ignored while KeyRoots requires an account name.
 
+The [outbox tests](../rust/mail-client-plugin/tests/outbox.rs) simulate a second device committing while a send is in progress. They run the real Mail plugin and sealing code against an in-memory Files implementation. They cover creation and append races, replay, repeated conflicts, unreadable files and write failures.
+
 ## Service tests
 
 Install the corresponding Psibase tools and the Rust Wasm target used by your SDK. Run the notice and query tests on an isolated psitest chain.
