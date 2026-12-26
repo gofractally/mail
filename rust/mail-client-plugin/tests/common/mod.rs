@@ -14,6 +14,7 @@
 
 #![allow(dead_code)]
 
+use ipfs_client_api::apps::{id_of, File, WriteIf};
 use key_roots_client_api::{self as roots, key_kind, key_state, KeyOf};
 use mail_client_plugin::__dispatcher as plugin;
 use psibase_app_keys as keys;
@@ -23,7 +24,7 @@ use psibase_client_plugin::host::{app_key, AppKey, Applied, DecapItem};
 use psibase_client_plugin::names::AccountNumber;
 use psibase_client_plugin::rt::{self, testing as broker};
 use psibase_client_plugin::store::Store;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub const APP: &str = "mail";
 pub const CHAIN_HEX: &str = "0707070707070707070707070707070707070707070707070707070707070707";
@@ -109,6 +110,13 @@ impl Person {
     }
 }
 
+/// Simulate another device committing between the read and the conditional write.
+pub enum Race {
+    Put(Vec<u8>),
+    /// A second delivery of the same sealed request has already committed.
+    Replay,
+}
+
 /// What the plugin reaches through its host.
 #[derive(Default)]
 pub struct World {
@@ -127,6 +135,9 @@ pub struct World {
     pub log: Vec<String>,
     /// The next write to Files fails with these words.
     pub fail_write: Option<String>,
+    pub races: VecDeque<Race>,
+    pub attempts: Vec<Vec<u8>>,
+    pub version_reads: usize,
 }
 
 impl World {
@@ -266,6 +277,15 @@ impl World {
                         }
                         psio::to_pssz(&self.key_of(&account))
                     }
+                    ("ipfs", "app_file") => {
+                        self.version_reads += 1;
+                        let (path,): (String,) = psio::from_pssz(&envelope.body).unwrap();
+                        let file = self.files.get(&(user.to_string(), path)).map(|bytes| File {
+                            id: id_of(bytes),
+                            bytes: bytes.clone(),
+                        });
+                        psio::to_pssz(&file)
+                    }
                     ("ipfs", "app_read") => {
                         let (path,): (String,) = psio::from_pssz(&envelope.body).unwrap();
                         psio::to_pssz(&self.files.get(&(user.to_string(), path)).cloned())
@@ -293,15 +313,21 @@ impl World {
                                 name: at[inside.len()..].to_string(),
                                 kind: "file".into(),
                                 size: bytes.len() as u64,
-                                // (This played Files gives no content ids: nothing here reads one.)
-                                id: [0; ipfs_client_api::apps::ID_BYTES],
+                                id: id_of(bytes),
                             })
                             .collect();
                         psio::to_pssz(&(!entries.is_empty()).then_some(entries))
                     }
-                    ("ipfs", "app_write") => {
-                        let (path, bytes): (String, Vec<u8>) =
-                            psio::from_pssz(&envelope.body).unwrap();
+                    ("ipfs", "app_write" | "app_write_if") => {
+                        let conditional = envelope.method == "app_write_if";
+                        let (path, bytes, was): (String, Vec<u8>, Option<[u8; 36]>) = if conditional
+                        {
+                            psio::from_pssz(&envelope.body).unwrap()
+                        } else {
+                            let (path, bytes) = psio::from_pssz(&envelope.body).unwrap();
+                            (path, bytes, None)
+                        };
+                        self.attempts.push(bytes.clone());
                         if let Some(why) = self.fail_write.take() {
                             broker::reply(
                                 plugin,
@@ -311,9 +337,27 @@ impl World {
                             );
                             continue;
                         }
-                        self.log.push(format!("write {user} {path}"));
-                        self.files.insert((user.to_string(), path), bytes);
-                        Vec::new()
+                        let key = (user.to_string(), path.clone());
+                        if let Some(race) = self.races.pop_front() {
+                            let other = match race {
+                                Race::Put(file) => file,
+                                Race::Replay => bytes.clone(),
+                            };
+                            self.files.insert(key.clone(), other);
+                        }
+                        let current = self.files.get(&key).map(|file| id_of(file));
+                        if conditional && was != current {
+                            psio::to_pssz(&WriteIf::Changed(current))
+                        } else {
+                            self.log.push(format!("write {user} {path}"));
+                            let written = id_of(&bytes);
+                            self.files.insert(key, bytes);
+                            if conditional {
+                                psio::to_pssz(&WriteIf::Written(written))
+                            } else {
+                                Vec::new()
+                            }
+                        }
                     }
                     (HOST, "query") => {
                         let a: args::query = psio::from_pssz(&envelope.body).unwrap();
