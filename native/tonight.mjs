@@ -47,12 +47,17 @@ import https from "node:https";
 import path from "node:path";
 import { createRequire } from "node:module";
 import tls from "node:tls";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
 
-import { atRest, press as pressByTheLibrary, reds } from "../../../system/MultiAuth/ui/e2e/press.mjs";
-import { firstContact } from "../../Supervisor/ui/e2e/first-contact.mjs";
-import { hashedName, kindOf, numberText, readableName } from "../../Tokens/ui/e2e/names.mjs";
-import { softPasskeys } from "../../Vault/e2e/soft-passkey.mjs";
+// In Psibase the entry is a symlink into the Mail checkout. Use the
+// invoked path so both it and the disposable native harness see the same
+// shared test helpers. Keep this path when spawning the viewport runs.
+const entry = path.resolve(process.argv[1]);
+const helper = (relative) => import(pathToFileURL(path.resolve(path.dirname(entry), relative)).href);
+const { atRest, press: pressByTheLibrary, reds } = await helper("../../../system/MultiAuth/ui/e2e/press.mjs");
+const { firstContact } = await helper("../../Supervisor/ui/e2e/first-contact.mjs");
+const { hashedName, kindOf, numberText, readableName } = await helper("../../Tokens/ui/e2e/names.mjs");
+const { softPasskeys } = await helper("../../Vault/e2e/soft-passkey.mjs");
 
 const port = process.argv[2];
 if (!/^\d+$/.test(port ?? "") || !process.env.PSIBASE_HOST || !process.env.PSIBASE_CA || !fs.existsSync(path.join(process.env.PSIBASE_CA, "ca.pem"))) {
@@ -62,7 +67,7 @@ if (!/^\d+$/.test(port ?? "") || !process.env.PSIBASE_HOST || !process.env.PSIBA
 // (No size named: each size is walked by a run of its own, one after the other, under the same options of node as this one.)
 if (!process.env.VIEW) {
     let bad = 0;
-    for (const VIEW of ["1280x800", "390x844"]) bad += spawnSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), port], { stdio: "inherit", env: { ...process.env, VIEW } }).status === 0 ? 0 : 1;
+    for (const VIEW of ["1280x800", "390x844"]) bad += spawnSync(process.execPath, [...process.execArgv, entry, port], { stdio: "inherit", env: { ...process.env, VIEW } }).status === 0 ? 0 : 1;
     process.exit(bad ? 1 : 0);
 }
 const pw = createRequire(process.env.PLAYWRIGHT_CORE ? path.join(process.env.PLAYWRIGHT_CORE, "/") : path.join(process.cwd(), "/"))("playwright-core");
