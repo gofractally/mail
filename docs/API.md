@@ -1,0 +1,75 @@
+# Mail API
+
+Use the client plugin to read and send letters. Use the service only to record that an account has letters for another account. A notice does not say how many letters arrived, what they say or whether they were read.
+
+## Client plugin
+
+Mail’s web and terminal views talk to `/client/client-plugin.wasm` through Supervisor. The plugin checks both the originating application and the calling view. Calls from a different app or another plugin are refused. A signed-in user is required for all four view methods. The host also calls `login(user, service, chain)` during setup. Mail acknowledges that lifecycle call without changing state.
+
+The [TypeScript signatures](../ui/src/plugin.ts) mirror the [Rust plugin interface](../rust/mail-client-api/src/lib.rs). No event subscription is required. The page calls `inbox` again to refresh it.
+
+| Call | Result | Effect |
+| --- | --- | --- |
+| `inbox({})` | `{ letters: Message[], unopened: number }` | Reads up to ten notice pages, opens recipients’ copies and orders messages newest first. A malformed outbox or a letter that cannot be opened or matched to the sender and recipient increases `unopened`. |
+| `sent({})` | `Message[]` | Opens the writer’s copies in Files and sorts them newest first. Reading either list requires no transaction. |
+| `send({to, subject, body, in_reply_to})` | `{ state: number, id: string }` | Looks up the recipient’s key, seals both copies, posts a notice if necessary and appends the letter to the writer’s file for that recipient. |
+| `mark_read({id})` | `null` | Remembers a 16-byte letter ID expressed as 32 hexadecimal characters. Repeating an ID has no effect. The device retains the most recent 4,096 distinct marks per user. |
+
+### Sending and replying
+
+Use another account’s name for `to`. The subject must fit on one line and within 200 UTF-8 bytes. The body can contain up to 16,384 UTF-8 bytes. At least one field must contain non-whitespace text. For a new letter pass an empty string as `in_reply_to`. For a reply pass the original 32-character letter ID.
+
+```ts
+import { clientPlugin } from "@psibase/common-lib";
+import type { Events, Methods } from "./ui/src/plugin";
+
+const mail = clientPlugin<Methods, Events>();
+const result = await mail.call("send", {
+    to: "bob",
+    subject: "Lunch",
+    body: "Does noon work?",
+    in_reply_to: "",
+});
+```
+
+| State | Meaning |
+| --- | --- |
+| 1 | Sent. The result includes the new hexadecimal ID. |
+| 2 | The recipient has no suitable key yet. |
+| 3 | No such recipient account exists. |
+| 4 | The recipient’s key changed. Review the change before trying again. |
+
+States 2 through 4 return an empty ID and leave the letter unsent. Input errors, host failures and rejected transactions can also reject the call. A first send can require two transactions. The notice is recorded before the file is written. If that write fails, a notice can exist without a letter. Do not treat a notice as delivery confirmation.
+
+### Message fields and storage
+
+`Message` includes `id`, `from`, `to`, `subject`, `first_line`, `body`, `time_ms`, `in_reply_to` and `unread`. Render the body as plain text. The preview takes the first nonempty line and fits it into 140 characters. The sender supplies the timestamp in milliseconds since the Unix epoch. The JSON value can be a number or a decimal string. Sent letters always have `unread` set to false.
+
+Files stores both sealed copies under `apps/mail/to/<recipient>` in the writer’s account. The recipient component uses the account number’s canonical text. Keep a leading `#` when present. Each packed file has a 1,000,000-byte limit. Adding a letter can evict the oldest entries, which removes them from future reads on both sides.
+
+## Transactions on mail
+
+| Action | Authorization and result |
+| --- | --- |
+| `notify({to})` | The transaction sender is the writer. The recipient must exist and differ from the writer. Repeating this action preserves a single notice keyed by recipient and writer. |
+| `clear({from})` | The transaction sender is the recipient. Supply at most 200 writer accounts. Missing rows are skipped. This removes notices only. Reading a letter does not call this action. |
+
+Both actions return no value and emit no events. The account pair appears in chain state. Query access controls do not conceal that state from node operators.
+
+## Queries on mail+1
+
+Use the Mail host for HTTP requests. The HTTP service alone calls `serveSys(request, _socket, user)` on `mail+1`. It supplies the authenticated account. An anonymous request or a forwarded request with no account receives an empty inbox and `false` for `noticed`. The query API accepts no account override.
+
+Fetch the binary schema with `GET /pql-schema`. Prepare the following selection with a PQL client and send the packed request to `POST /pql` using `application/octet-stream`. Decode the binary reply with the same schema and inspect query errors. The [schema text](../rust/r-mail/query.graphql) shows the fields and types.
+
+```graphql
+query {
+  notices { from hasNextPage endCursor }
+  noticed(to: "bob")
+}
+```
+
+- `notices(after: String)` lists the current account’s writers in account-number order, up to 100 per page. Omit `after` for the first page. While `hasNextPage` is true, pass `endCursor` unchanged as the next exclusive cursor. An invalid cursor is a field error.
+- `noticed(to: String!)` asks whether the current account already left a notice for that recipient. An invalid account string yields false.
+
+The HTTP handler falls back to the app’s site in Files for other requests. The [transaction annotations](mail.rs) and [HTTP annotations](mail-rpc.rs) describe the exact service interfaces for PsiDE’s schema viewer.

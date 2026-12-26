@@ -27,3 +27,23 @@ The browser suites exercise the inbox, composing, replies, pending sends, error 
 The initial sources come from [Psibase Mail](https://github.com/gofractally/psibase/tree/dcea9c728f779e3fd1c2b515b4c639d3470f5dba/packages/user/Mail). The checkout also includes that revision’s `psibase_app_keys` library, KeyRoots, Ipfs and XFiles client APIs and CommonApi’s field and preference helpers. The preference bootstrap in `site/preferences.js` runs before the first render. React and the Home client library come from the locked SDK. The query schema in `rust/r-mail/query.graphql` is the Mail package’s schema.
 
 Mail currently sends to a single account by name. It has no attachment picker or draft synchronization. The inbox checks Files periodically. The page does not clear the notice when a letter is opened.
+
+## TypeScript and API checks
+
+Read the [Mail API guide](docs/API.md) for the client calls, transaction permissions, notice queries and storage limits.
+
+The optional command-line check uses Node.js 22 or newer and the same strict compiler and declarations as PsiDE. Set `PSIDE_SDK` to the directory containing `pside.mjs` and `typecheck.mjs`. A standalone checkout can use the SDK installed with PsiDE. No npm install is required.
+
+```sh
+node tools/check.mjs "$PSIDE_SDK"
+```
+
+This checks the React entry, page, plugin signatures, shared helpers and browser tests. The test declaration for `?raw` describes the source strings supplied by PsiDE.
+
+To verify the documentation too, point the second argument at a Mail build directory containing `schema/mail.json` and `schema/mail-rpc.json`.
+
+```sh
+node tools/check.mjs "$PSIDE_SDK" ../mail-release
+```
+
+This generates the API metadata in memory, checks all action parameters and named types and validates each document against the exact schema bytes. The annotation sources under `docs/` are separate from the compiled Rust units.
