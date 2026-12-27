@@ -4,9 +4,9 @@ Use the client plugin to read and send letters. Use the service only to record t
 
 ## Client plugin
 
-Mail’s web and terminal views talk to `/client/client-plugin.wasm` through Supervisor. The plugin checks both the originating application and the calling view. Calls from a different app or another plugin are refused. A signed-in user is required for all four view methods. The host also calls `login(user, service, chain)` during setup. Mail acknowledges that lifecycle call without changing state.
+Mail’s web and terminal views talk to `/client/client-plugin.wasm` through Supervisor. The plugin checks both the originating application and the calling view. Calls from a different app or another plugin are refused. Reading or sending letters and marking them read require sign-in. The host calls `login(user, service, chain)` during setup. Switching accounts drops the previous account’s cached inbox.
 
-The [TypeScript signatures](../ui/src/plugin.ts) mirror the [Rust plugin interface](../rust/mail-client-api/src/lib.rs). No event subscription is required. The page calls `inbox` again to refresh it.
+The [TypeScript signatures](../ui/src/plugin.ts) cover the calls and fields the page uses. See the [Rust plugin interface](../rust/mail-client-api/src/lib.rs) for the complete schema, including Home’s badge and the `badge_changed` event. The page calls `inbox` again to refresh it.
 
 | Call | Result | Effect |
 | --- | --- | --- |
@@ -14,6 +14,13 @@ The [TypeScript signatures](../ui/src/plugin.ts) mirror the [Rust plugin interfa
 | `sent({})` | `Message[]` | Opens the writer’s copies in Files and sorts them newest first. Reading either list requires no transaction. |
 | `send({to, subject, body, in_reply_to})` | `{ state: number, id: string }` | Looks up the recipient’s key, seals both copies, posts a notice if necessary and appends the letter to the writer’s file for that recipient. |
 | `mark_read({id})` | `null` | Remembers a 16-byte letter ID expressed as 32 hexadecimal characters. Repeating an ID has no effect. The device retains the most recent 4,096 distinct marks per user. |
+| `badge({})` | `{ count: number, notices: Notice[] }` | Uses the cached inbox or tries to read it once. A signed-out caller or a failed initial read gets an empty badge. A later call can retry. |
+
+### Home notices
+
+The count includes every unread letter the plugin could open. The badge includes up to eight recent notices with an unsigned 64-bit `id`, sender as `title`, subject as `text`, `path` set to `/l/<letter-id>` and `at` in Unix seconds. Title and text are limited to 80 characters each. A collision between notice IDs keeps one notice and counts both letters. Use the full 32-digit lowercase hexadecimal letter ID in links.
+
+Inbox reads and read marks can emit `badge_changed({badge})` when the value changes. The badge adds no polling. The page follows a link once, on its first successful inbox read. Unknown IDs leave the inbox open.
 
 ### Sending and replying
 
@@ -43,7 +50,9 @@ States 2 through 4 return an empty ID and leave the letter unsent. Input errors,
 
 ### Message fields and storage
 
-`Message` includes `id`, `from`, `to`, `subject`, `first_line`, `body`, `time_ms`, `in_reply_to` and `unread`. Render the body as plain text. The preview takes the first nonempty line and fits it into 140 characters. The sender supplies the timestamp in milliseconds since the Unix epoch. The JSON value can be a number or a decimal string. Sent letters always have `unread` set to false.
+`Message` includes `id`, `from`, `to`, `subject`, `first_line`, `body`, `time_ms`, `order_ms`, `in_reply_to` and `unread`. Render the body as plain text. The preview takes the first nonempty line and fits it into 140 characters. The sender supplies the timestamp in milliseconds since the Unix epoch. The JSON value can be a number or a decimal string. Sent letters always have `unread` set to false.
+
+The displayed timestamp is `time_ms`. The folder and badge order use `order_ms`, the earlier of the writer’s time and when this device first saw the letter. Future dates therefore cannot pin a letter above newer arrivals. The plugin keeps first-seen times and read marks locally under the account number’s canonical text. Read marks stored under a different spelling by an older plugin can appear unread after an upgrade.
 
 Files stores both sealed copies under `apps/mail/to/<recipient>` in the writer’s account. The recipient component uses the account number’s canonical text. Keep a leading `#` when present. Each packed file has a 1,000,000-byte limit. Adding a letter can evict the oldest entries, which removes them from future reads on both sides.
 
