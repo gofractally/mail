@@ -46,7 +46,11 @@ const result = await mail.call("send", {
 | 3 | No such recipient account exists. |
 | 4 | The recipient’s key changed. Review the change before trying again. |
 
-States 2 through 4 return an empty ID and leave the letter unsent. Input errors, host failures and rejected transactions can also reject the call. A first send can require two transactions. The notice is recorded before the file is written. If that write fails, a notice can exist without a letter. Do not treat a notice as delivery confirmation.
+States 2 through 4 return an empty ID and leave the letter unsent. Input errors, host failures and rejected transactions can also reject the call. A first send normally requires two transactions. The notice is recorded before the file is written. If that write fails, a notice can exist without a letter. Do not treat a notice as delivery confirmation.
+
+Mail requires Files’ `app_file` and `app_write_if` methods. Each send reads the outbox with its content ID and writes only against that version. A missing file permits creation only. If another device writes first, Mail reads the new version and appends the same sealed letter, with at most three write attempts in total. If the sealed pair is already present, the send succeeds without another write. The ID stays inside the sealed copies.
+
+Only an explicit version conflict triggers a retry. Mail reports other failures, including unsupported versions of Files, without making an unconditional write. After a timeout, check Sent before sending again. A separate call to `send` creates a new letter ID.
 
 ### Message fields and storage
 

@@ -2,6 +2,8 @@
 
 Read, write and reply to letters between accounts in Home. A sender’s Files hold two sealed copies, one for each account. The Mail service keeps one notice per sender and recipient. It tells the inbox where to look. A node operator can see the account pair and file metadata. Read status stays on the device.
 
+The [delivery and storage guide](docs/Delivery.md) describes what each participant can read, how Mail identifies senders, and what happens when devices write concurrently.
+
 ## Work in PsiDE
 
 1. Open this repository as a project with the PsiDE system SDK. Choose **Build** to compile the service, query service, client plugin, terminal view and React page from this checkout.
@@ -29,6 +31,8 @@ Mail updates the badge when it reads the inbox or marks a letter read. It uses t
 ## Dependencies
 
 `pside.json` declares the build units and their dependency order. `pside.lock` pins the compiler kit. Use PsiDE’s **Dependencies** view for the network interfaces under `deps/` and their hashes in `dependencies.lock`. Review any schema changes before refreshing pins. `network.json` lists installation prerequisites. The client asks Files to store and retrieve letters and KeyRoots to look up the recipient’s key. The service checks recipients with Accounts.
+
+This repository owns the app, its documentation and its tests. In a Psibase checkout, the compatibility package at `packages/user/Mail` links to these sources under `app/`. Make changes here, verify them, then update the pinned revision in Psibase. The Cargo and Vite wrappers in Psibase only adapt the layout to its workspace.
 
 The initial sources come from [Psibase Mail](https://github.com/gofractally/psibase/tree/dcea9c728f779e3fd1c2b515b4c639d3470f5dba/packages/user/Mail). The checkout also includes that revision’s `psibase_app_keys` library, KeyRoots, Ipfs and XFiles client APIs and CommonApi’s field and preference helpers. The preference bootstrap in `site/preferences.js` runs before the first render. React and the Home client library come from the locked SDK. The query schema in `rust/r-mail/query.graphql` is the Mail package’s schema.
 
