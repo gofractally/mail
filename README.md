@@ -5,10 +5,16 @@ Read, write and reply to letters between accounts in Home. A sender’s Files ho
 ## Work in PsiDE
 
 1. Open this repository as a project with the PsiDE system SDK. Choose **Build** to compile the service, query service, client plugin, terminal view and React page from this checkout.
-2. Open **Tests**. Run all 21 cases or select a suite or case. These use the browser DOM and an in-memory plugin. They need neither a chain nor a signed-in account.
+2. Open **Tests**. Run all 25 cases or select a suite or case. These use the browser DOM and an in-memory plugin. They need neither a chain nor a signed-in account.
 3. For the live app, deploy the network package to your development chain and open Mail inside **Home**. Sign in with an account that can use Files and has a key registered in KeyRoots. Opening Mail directly hands the tab back to Home.
 
-The browser suites exercise the inbox, composing, replies, pending sends, error handling, read state, polling, account formatting, field limits, date rendering, page entry and styles. The Rust tests cover actual sealing and opening, the plugin, CLI and notice service. See [additional tests](native/README.md).
+The browser suites exercise the inbox, links to individual letters, composing, replies, pending sends, error handling, read state, polling, account formatting, field limits, date rendering, page entry and styles. The Rust tests cover actual sealing and opening, the plugin, CLI and notice service. See [additional tests](native/README.md).
+
+## Unread mail in Home
+
+Home can display the unread count and up to eight notices with the sender and subject. Opening one goes to `/l/<letter-id>` and marks just that letter read on this device. If the letter is missing or belongs to another account, Mail shows the inbox. The link is handled once so you can go back to the list.
+
+Mail updates the badge when it reads the inbox or marks a letter read. It uses the last successful inbox read for the active account. New mail can take until the next inbox check to appear.
 
 ## Project layout
 
