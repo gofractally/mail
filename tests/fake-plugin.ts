@@ -40,6 +40,14 @@ export class FakePlugin implements MailPlugin {
     /** A send waits until the test lets it go. */
     hold: (() => void) | null = null;
     holding = false;
+    private changed = new Set<() => void>();
+    on(_event: "inbox_changed", handler: () => void) {
+        this.changed.add(handler);
+        return () => void this.changed.delete(handler);
+    }
+    synced() {
+        for (const handler of this.changed) handler();
+    }
     private watchers = new Set<(state: ClientPluginState) => void>();
 
     state(): ClientPluginState {
@@ -68,6 +76,8 @@ export class FakePlugin implements MailPlugin {
                 case "inbox":
                     if (this.inboxFails) throw this.inboxFails;
                     return { letters: this.inboxLetters.map((l) => ({ ...l })), unopened: this.unopened };
+                case "cached_inbox":
+                    return { letters: this.inboxLetters.map((l) => ({ ...l })), unopened: 0 };
                 case "sent":
                     return this.sentLetters.map((l) => ({ ...l }));
                 case "mark_read": {

@@ -67,7 +67,7 @@ fn a_letter_goes_from_one_account_to_another_and_is_answered() {
     assert_eq!(world.notices.len(), 1);
     assert_eq!(world.files.len(), 1);
 
-    // BOB'S INBOX: both, the newest first, unread, opened in ONE ask of his vault, and nothing signed.
+    // BOB'S INBOX: both, the newest first, unread, opened and cached in two Vault batches, and nothing signed.
     world.log.clear();
     let inbox = world.inbox("bob");
     assert_eq!(inbox.unopened, 0);
@@ -84,14 +84,19 @@ fn a_letter_goes_from_one_account_to_another_and_is_answered() {
     );
     assert_eq!(lunch.first_line, "Shall we meet at noon?");
     assert!(lunch.unread && lunch.in_reply_to.is_empty() && lunch.time_ms > 0);
-    assert_eq!(world.count("vault bob"), 1);
+    assert_eq!(world.count("vault bob 3 2"), 1, "two original boxes");
+    assert_eq!(
+        world.count("vault bob 1 2"),
+        1,
+        "two authenticated cache rows"
+    );
     assert_eq!(
         world.count("tx") + world.count("write"),
         0,
-        "reading signs and stores nothing"
+        "reading signs nothing and writes no files"
     );
 
-    // OPENING ONE is kept on the device and nowhere else.
+    // OPENING ONE updates a read marker without contacting the sender.
     world.log.clear();
     world
         .call("bob", "mark_read", psio::to_pssz(&(first.id.clone(),)))

@@ -14,7 +14,7 @@ fn notify() {}
 /// @brief Remove selected notices from the caller’s inbox.
 /// Only notices addressed to the caller are eligible. Missing entries and
 /// repeated names are harmless. This leaves the sender’s files and the
-/// receiver’s device-local read marks unchanged. A later notify can restore
+/// receiver’s fetched letters and read marks unchanged. A later notify can restore
 /// the pair.
 /// @param from List of up to 200 sender accounts. An empty list leaves the inbox unchanged. The limit counts duplicates.
 /// @auth The authenticated action sender is the recipient whose notices can be removed.

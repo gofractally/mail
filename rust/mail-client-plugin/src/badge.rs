@@ -3,7 +3,7 @@
 //! and what Mail would tell them now.
 //!
 //! - `count`: THE LETTERS OF THE INBOX THAT THE PERSON HAS NOT OPENED on
-//!   this device, of those the vault could open. A letter that could not be
+//!   any synced device, of those the vault could open. A letter that could not be
 //!   opened (`Inbox::unopened`) is not one: there is nothing to view. The
 //!   count goes down when the person opens a letter (`mark_read`), and
 //!   never because a list was shown.
@@ -144,8 +144,7 @@ pub fn signed_in(user: &str) {
     }
 }
 
-/// Nothing is held: a module as new (the tests' played host starts one).
-#[cfg(not(target_arch = "wasm32"))]
+/// Drop the snapshot after a replicated change or a test host restart.
 pub fn forget() {
     HELD.with(|held| *held.borrow_mut() = None);
 }

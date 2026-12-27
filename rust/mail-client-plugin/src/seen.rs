@@ -5,6 +5,7 @@
 use crate::api::{FirstSeen, Message, Seen};
 use crate::letters;
 use psibase_client_plugin::{now_ms, Error, Result, Table};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A folder of the account's.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,15 +40,22 @@ fn who(text: &str) -> u64 {
 /// found; one that was written down keeps its time, a new one is seen now,
 /// and one that is not found is left out.
 pub fn noted(held: &[Seen], found: &[(u64, Vec<u8>)], now: u64) -> Vec<Seen> {
+    // History outlives the bounded sender files. Index by account and ID
+    // once rather than searching the whole inbox for every letter.
+    let mut times = BTreeMap::new();
+    for seen in held {
+        times
+            .entry((seen.who, seen.id.as_slice()))
+            .or_insert(seen.ms);
+    }
+    let mut recorded = BTreeSet::new();
     let mut out: Vec<Seen> = Vec::with_capacity(found.len());
     for (who, id) in found {
-        if out.iter().any(|seen| seen.who == *who && seen.id == *id) {
+        let key = (*who, id.as_slice());
+        if !recorded.insert(key) {
             continue;
         }
-        let ms = held
-            .iter()
-            .find(|seen| seen.who == *who && seen.id == *id)
-            .map_or(now, |seen| seen.ms);
+        let ms = times.get(&key).copied().unwrap_or(now);
         out.push(Seen {
             who: *who,
             id: id.clone(),
@@ -90,12 +98,14 @@ pub async fn order(
         })
         .collect();
     let now = noted(list(&mut row, folder), &found, now_ms());
+    let times: BTreeMap<_, _> = now
+        .iter()
+        .map(|row| ((row.who, row.id.as_slice()), row.ms))
+        .collect();
     for (letter, (who, id)) in letters_.iter_mut().zip(&found) {
-        let seen = now
-            .iter()
-            .find(|seen| seen.who == *who && seen.id == *id)
-            .map_or(letter.time_ms, |seen| seen.ms);
-        letter.order_ms = letter.time_ms.min(seen);
+        if let Some(&seen) = times.get(&(*who, id.as_slice())) {
+            letter.order_ms = letter.time_ms.min(seen);
+        }
     }
     if *list(&mut row, folder) != now {
         *list(&mut row, folder) = now;

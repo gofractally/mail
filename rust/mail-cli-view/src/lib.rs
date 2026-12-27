@@ -344,7 +344,19 @@ fn redraw() {
 }
 
 async fn load() {
-    match plugin().inbox().await {
+    let answer = match plugin().inbox().await {
+        Err(refresh) => match plugin().cached_inbox().await {
+            Ok(saved) if !saved.letters.is_empty() => {
+                with(|s| {
+                    s.model.said = "Showing previously fetched letters. Refresh failed.".into()
+                });
+                Ok(saved)
+            }
+            _ => Err(refresh),
+        },
+        ok => ok,
+    };
+    match answer {
         Ok(inbox) => with(|s| {
             s.model.chosen = s.model.chosen.min(inbox.letters.len().saturating_sub(1));
             s.model.unopened = inbox.unopened;
@@ -417,7 +429,7 @@ impl ViewHandler for View {
         match effect {
             Some(Effect::Quit) => term::client().quit(),
             Some(Effect::Load) => load().await,
-            // (Kept on the device only; a failure changes nothing the person sees.)
+            // Opening writes an account-private marker, no sender receipt.
             Some(Effect::Opened(id)) => drop(plugin().mark_read(id).await),
             Some(Effect::Send) => send().await,
             None => {}
@@ -435,7 +447,7 @@ psibase_client_plugin::export! {
     interfaces: [],
     tables: [],
     dispatch: |m: pcp::Incoming| async move {
-        // The client's messages only: the plugin emits no events.
+        // This terminal refreshes on demand. It answers only the host.
         if m.from == pcp::envelope::HOST {
             term::view::api_dispatch(&View, &m.method, &m.body).await
         } else {

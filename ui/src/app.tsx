@@ -160,20 +160,60 @@ const Mailbox = ({ plugin, user, every, now, asked }: { plugin: MailPlugin; user
     /** The letter the address asks for, until the inbox was read once: it is opened then, or it is not there. */
     const toOpen = useRef(asked);
 
+    const lastRead = useRef(0);
+    const readCache = useCallback(async (request: number) => {
+        const answer = await plugin.call("cached_inbox", {});
+        if (request === lastRead.current) setInbox(answer.letters);
+    }, [plugin]);
+
     const readInbox = useCallback(async () => {
+        const request = ++lastRead.current;
         setChecking(true);
         try {
             const answer = await plugin.call("inbox", {});
+            if (request !== lastRead.current) return;
             setInbox(answer.letters);
             setUnopened(answer.unopened);
             setTrouble(null);
         } catch (error) {
+            if (request !== lastRead.current) return;
+            // Previously fetched mail can still be opened when the node
+            // or Files is unavailable. Keep the refresh error visible.
+            await readCache(request).catch(() => undefined);
+            if (request !== lastRead.current) return;
             setInbox((held) => held ?? []);
             setTrouble(troubleOf("Your letters could not be read just now.", error));
         } finally {
-            setChecking(false);
+            if (request === lastRead.current) setChecking(false);
         }
-    }, [plugin]);
+    }, [plugin, readCache]);
+    // A shared-table change carries no plaintext. Coalesce a burst of
+    // commits and ask the local plugin, without polling Files again.
+    useEffect(() => {
+        let active = true;
+        let busy = false;
+        let pending = false;
+        const changed = async () => {
+            pending = true;
+            if (busy) return;
+            busy = true;
+            while (active && pending) {
+                pending = false;
+                const request = ++lastRead.current;
+                try {
+                    await readCache(request);
+                } catch (error) {
+                    if (active && request === lastRead.current) setTrouble(troubleOf("Your letters could not be read just now.", error));
+                } finally {
+                    if (active && request === lastRead.current) setChecking(false);
+                }
+            }
+            busy = false;
+        };
+        const stop = plugin.on("inbox_changed", () => void changed());
+        return () => { active = false; ++lastRead.current; stop(); };
+    }, [plugin, readCache]);
+
     const readSent = useCallback(async () => {
         try {
             setSent(await plugin.call("sent", {}));
@@ -201,7 +241,7 @@ const Mailbox = ({ plugin, user, every, now, asked }: { plugin: MailPlugin; user
         setSaid("");
         setOpen(letter.id);
         if (folder === "inbox" && letter.unread) {
-            // OPENING IS KEPT ON THE DEVICE: the plugin writes its own table, and nothing is sent or signed.
+            // The read mark syncs with this account’s devices. No receipt goes to the sender.
             setInbox((held) => (held ?? []).map((other) => (other.id === letter.id ? { ...other, unread: false } : other)));
             void plugin.call("mark_read", { id: letter.id }).catch(() => undefined);
         }

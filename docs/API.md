@@ -6,14 +6,16 @@ Use the client plugin to read and send letters. Use the service only to record t
 
 Mail’s web and terminal views talk to `/client/client-plugin.wasm` through Supervisor. The plugin checks both the originating application and the calling view. Calls from a different app or another plugin are refused. Reading or sending letters and marking them read require sign-in. The host calls `login(user, service, chain)` during setup. Switching accounts drops the previous account’s cached inbox.
 
-The [TypeScript signatures](../ui/src/plugin.ts) cover the calls and fields the page uses. See the [Rust plugin interface](../rust/mail-client-api/src/lib.rs) for the complete schema, including Home’s badge and the `badge_changed` event. The page calls `inbox` again to refresh it.
+The [TypeScript signatures](../ui/src/plugin.ts) cover the calls and fields the page uses. See the [Rust plugin interface](../rust/mail-client-api/src/lib.rs) for the complete schema, including Home’s badge and the `badge_changed` event. The page uses `inbox` to check Files and `cached_inbox` after a local sync notification or a failed refresh.
 
 | Call | Result | Effect |
 | --- | --- | --- |
 | `inbox({})` | `{ letters: Message[], unopened: number }` | Reads up to ten notice pages, opens recipients’ copies and orders messages newest first. A malformed outbox or a letter that cannot be opened or matched to the sender and recipient increases `unopened`. |
+| `cached_inbox({})` | `{ letters: Message[], unopened: number }` | Opens verified fetched history locally with Vault. Skips damaged or unauthenticated cache rows. The unopened count tracks Files failures and is zero for this call. |
+| `shared_changed({table, keys})` | `null` | Supervisor invalidates the active plugin’s snapshot after shared letters or read markers change. Sends an empty `inbox_changed` event to Mail’s views. This callback never opens Vault. |
 | `sent({})` | `Message[]` | Opens the writer’s copies in Files and sorts them newest first. Reading either list requires no transaction. |
 | `send({to, subject, body, in_reply_to})` | `{ state: number, id: string }` | Looks up the recipient’s key, seals both copies, posts a notice if necessary and appends the letter to the writer’s file for that recipient. |
-| `mark_read({id})` | `null` | Remembers a 16-byte letter ID expressed as 32 hexadecimal characters. Repeating an ID has no effect. The device retains the most recent 4,096 distinct marks per user. |
+| `mark_read({id})` | `null` | Remembers a 16-byte letter ID expressed as 32 hexadecimal characters. Repeating an ID has no effect. One shared marker per ID lets offline reads on different devices merge. |
 | `badge({})` | `{ count: number, notices: Notice[] }` | Uses the cached inbox or tries to read it once. A signed-out caller or a failed initial read gets an empty badge. A later call can retry. |
 
 ### Home notices
@@ -56,9 +58,9 @@ Only an explicit version conflict triggers a retry. Mail reports other failures,
 
 `Message` includes `id`, `from`, `to`, `subject`, `first_line`, `body`, `time_ms`, `order_ms`, `in_reply_to` and `unread`. Render the body as plain text. The preview takes the first nonempty line and fits it into 140 characters. The sender supplies the timestamp in milliseconds since the Unix epoch. The JSON value can be a number or a decimal string. Sent letters always have `unread` set to false.
 
-The displayed timestamp is `time_ms`. The folder and badge order use `order_ms`, the earlier of the writer’s time and when this device first saw the letter. Future dates therefore cannot pin a letter above newer arrivals. The plugin keeps first-seen times and read marks locally under the account number’s canonical text. Read marks stored under a different spelling by an older plugin can appear unread after an upgrade.
+The displayed timestamp is `time_ms`. The folder and badge order use `order_ms`, the earlier of the writer’s time and when this device first saw the letter. Future dates therefore cannot pin a letter above newer arrivals. First-seen times stay on this device. Read markers sync under an account-specific digest of the letter ID.
 
-Files stores both sealed copies under `apps/mail/to/<recipient>` in the writer’s account. The recipient component uses the account number’s canonical text. Keep a leading `#` when present. Each packed file has a 1,000,000-byte limit. Adding a letter can evict the oldest entries, which removes them from future reads on both sides.
+Files stores both sealed copies under `apps/mail/to/<recipient>` in the writer’s account. The recipient component uses the account number’s canonical text. Keep a leading `#` when present. Each packed file has a 1,000,000-byte limit. Adding a letter can evict older entries. A verified copy already fetched into the recipient’s [shared history](Delivery.md) remains readable.
 
 ## Transactions on mail
 

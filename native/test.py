@@ -83,7 +83,8 @@ def main():
         if target.is_relative_to(ROOT):
             parser.error("choose CARGO_TARGET_DIR outside Mail")
         workspace = stage(temp, args.psibase, args.psio or args.psibase / "external/psio")
-        env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST)
+        env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST,
+                   MAIL_DEVICE_SCENARIO=str(ROOT / "tests/devices.users.json"))
         if args.home is not None:
             command = ["node", "Mail/e2e/tonight.mjs", str(args.home)]
         elif args.chain:

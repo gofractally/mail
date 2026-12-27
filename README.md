@@ -1,20 +1,29 @@
 # Mail
 
-Read, write and reply to letters between accounts in Home. A sender’s Files hold two sealed copies, one for each account. The Mail service keeps one notice per sender and recipient. It tells the inbox where to look. A node operator can see the account pair and file metadata. Read status stays on the device.
+Read, write and reply to letters between accounts in Home. A sender’s Files hold two sealed copies, one for each account. The Mail service keeps one notice per sender and recipient. It tells the inbox where to look. A node operator can see the account pair and file metadata. Supervisor syncs encrypted fetched mail and read markers between devices signed in to the same account on the same network. Home can stay open with Mail closed on both devices. Both devices must be reachable with Vault unlocked.
 
 The [delivery and storage guide](docs/Delivery.md) describes what each participant can read, how Mail identifies senders, and what happens when devices write concurrently.
 
 ## Work in PsiDE
 
 1. Open this repository as a project with the PsiDE system SDK. Choose **Build** to compile the service, query service, client plugin, terminal view and React page from this checkout.
-2. Open **Tests**. Run all 25 cases or select a suite or case. These use the browser DOM and an in-memory plugin. They need neither a chain nor a signed-in account.
+2. Open **Tests**. The browser suites use the DOM and an in-memory plugin. Choose `tests/devices.users.json` for a second test using the compiled Mail plugin, separate device stores and a disposable test chain. Neither needs a personal account.
 3. For the live app, deploy the network package to your development chain and open Mail inside **Home**. Sign in with an account that can use Files and has a key registered in KeyRoots. Opening Mail directly hands the tab back to Home.
+
+For the same device test from a terminal with the multi-device PsiDE SDK, run
+
+```sh
+clpsi pside test . --sdk "$PSIDE_SDK" --suite tests/devices.users.json --browser chromium
+clpsi pside test . --sdk "$PSIDE_SDK" --suite tests/devices.users.json --browser webkit
+```
+
+The test starts with a verified encrypted letter on Alice’s Mac. The [native test](rust/mail-client-plugin/tests/history.rs) checks that fixture against a real Mail fetch using disposable test keys and simulated Files. The browser test closes Mail on the Mac and syncs over WebRTC while both Mail plugins are unloaded. Alice opens the letter on her phone. The Mac receives one change event and shows the updated badge. Carol gets zero introductions or sync messages and opens an empty inbox.
 
 The browser suites exercise the inbox, links to individual letters, composing, replies, pending sends, error handling, read state, polling, account formatting, field limits, date rendering, page entry and styles. The Rust tests cover actual sealing and opening, the plugin, CLI and notice service. See [additional tests](native/README.md).
 
 ## Unread mail in Home
 
-Home can display the unread count and up to eight notices with the sender and subject. Opening one goes to `/l/<letter-id>` and marks just that letter read on this device. If the letter is missing or belongs to another account, Mail shows the inbox. The link is handled once so you can go back to the list.
+Home can display the unread count and up to eight notices with the sender and subject. Opening one goes to `/l/<letter-id>` and records a read marker for the account. If the letter is missing or belongs to another account, Mail shows the inbox. The link is handled once so you can go back to the list.
 
 Mail updates the badge when it reads the inbox or marks a letter read. It uses the last successful inbox read for the active account. New mail can take until the next inbox check to appear.
 

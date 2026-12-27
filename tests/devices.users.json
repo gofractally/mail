@@ -1,0 +1,79 @@
+{
+  "app": "mail",
+  "plugin": "client/client-plugin.wasm",
+  "services": {"mail": "server/mail.wasm", "mail+1": "server/mail+1.wasm"},
+  "users": ["mac", "phone", "carol"],
+  "devices": {"mac": "alice", "phone": "alice", "carol": "carol"},
+  "home": true,
+  "fixtures": {
+    "mac": {
+      "decap": [
+        {
+          "key": {
+            "kind": "plain",
+            "label": "fetched"
+          },
+          "eph": "03149517896524a9e8867748d67ff0af9a5d7e077e7e9157246a6f53cad9396f51",
+          "context": "6d61696c2e666574636865642f31db00d1c620011df5975efd37e80316cdb8e7d53280bad4eb40f543b5c127aee7f5132fc5e2c0ed49b960300ee7b96bdd19abac659567a5bac714dbeeb87ea59f",
+          "secret": "4592af6bbdfbd085c1a3d33ac1fe4bbd281b7f3cea99bee464e52d1745091b1e"
+        }
+      ],
+      "pub": [
+        {
+          "label": "fetched",
+          "value": "03149517896524a9e8867748d67ff0af9a5d7e077e7e9157246a6f53cad9396f51"
+        }
+      ],
+      "rows": [
+        {
+          "table": "shared/v1/CachedLetter",
+          "key": "db00d1c620011df5975efd37e80316cdb8e7d53280bad4eb40f543b5c127aee7",
+          "value": "44000000db00d1c620011df5975efd37e80316cdb8e7d53280bad4eb40f543b5c127aee7f5132fc5e2c0ed49b960300ee7b96bdd19abac659567a5bac714dbeeb87ea59f44000000bff2320a19e4ec4dcb07135ce0a6a9a8896ad22d3df812fcbc4bc9a1538b4c76bf8e7b58934bf6017d3585b30d814a3c437320669219fd83ebe48ec72b41ccef43742afd862a14bb34ad9defbb674cd77d31899ad069482d764b181090d3dc3feb463af102e6f72a10826ffc10007b349022c8a90193ea193ad9d2fdb76a7eaf3a698e9c11f6496b2e868bf89944f9d474fc6943248f3eeef2ee0ad11563d368"
+        }
+      ]
+    },
+    "phone": {
+      "decap": [
+        {
+          "key": {
+            "kind": "plain",
+            "label": "fetched"
+          },
+          "eph": "03149517896524a9e8867748d67ff0af9a5d7e077e7e9157246a6f53cad9396f51",
+          "context": "6d61696c2e666574636865642f31db00d1c620011df5975efd37e80316cdb8e7d53280bad4eb40f543b5c127aee7f5132fc5e2c0ed49b960300ee7b96bdd19abac659567a5bac714dbeeb87ea59f",
+          "secret": "4592af6bbdfbd085c1a3d33ac1fe4bbd281b7f3cea99bee464e52d1745091b1e"
+        }
+      ],
+      "pub": [
+        {
+          "label": "fetched",
+          "value": "03149517896524a9e8867748d67ff0af9a5d7e077e7e9157246a6f53cad9396f51"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {"as": "phone", "online": false},
+    {"as": "phone", "status": {"online": false, "peers": 0, "pluginLoaded": false}},
+    {"as": "mac", "seed": true},
+    {"as": "mac", "call": "cached_inbox", "expect": {"letters.length": 1, "letters.0.from": "bob", "letters.0.to": "alice", "letters.0.body": "Meet at the station at noon.", "letters.0.unread": true}},
+    {"as": "mac", "closeApp": true},
+    {"as": "mac", "status": {"pluginLoaded": false}},
+    {"as": "phone", "online": true},
+    {"as": "phone", "status": {"peers": 1, "synced": true, "pluginLoaded": false}},
+    {"as": "mac", "status": {"peers": 1, "synced": true, "pluginLoaded": false}},
+    {"as": "carol", "status": {"online": true, "peers": 0, "received": 0, "pluginLoaded": false}},
+    {"as": "carol", "introductions": 0},
+    {"as": "phone", "call": "cached_inbox", "expect": {"letters.length": 1, "letters.0.from": "bob", "letters.0.to": "alice", "letters.0.id": "11111111111111111111111111111111", "letters.0.subject": "Travel plans", "letters.0.body": "Meet at the station at noon.", "letters.0.unread": true}},
+    {"as": "phone", "call": "badge", "expect": {"count": 1}},
+    {"as": "mac", "call": "cached_inbox", "expect": {"letters.0.unread": true}},
+    {"as": "phone", "call": "mark_read", "args": {"id": "11111111111111111111111111111111"}},
+    {"as": "mac", "event": "inbox_changed", "count": 1},
+    {"as": "mac", "call": "cached_inbox", "wait": true, "expect": {"letters.0.unread": false}},
+    {"as": "mac", "call": "badge", "expect": {"count": 0}},
+    {"as": "carol", "status": {"online": true, "peers": 0, "received": 0}},
+    {"as": "carol", "introductions": 0},
+    {"as": "carol", "call": "cached_inbox", "expect": {"letters.length": 0, "unopened": 0}},
+    {"as": "carol", "call": "badge", "expect": {"count": 0}}
+  ]
+}

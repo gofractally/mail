@@ -40,12 +40,15 @@ export type Sent = { state: number; id: string };
 
 export type Methods = {
     inbox: { args: Record<string, never>; result: Inbox };
+    cached_inbox: { args: Record<string, never>; result: Inbox };
     sent: { args: Record<string, never>; result: Message[] };
     send: { args: { to: string; subject: string; body: string; in_reply_to: string }; result: Sent };
     mark_read: { args: { id: string }; result: null };
 };
 
-export type Events = Record<string, never>;
+export type Events = { inbox_changed: Record<string, never> };
 
 /** What the page needs of the plugin: the tests give it one of their own. */
-export type MailPlugin = Pick<ClientPlugin<Methods, Events>, "call" | "state" | "onState" | "onSession">;
+export type MailPlugin = Pick<ClientPlugin<Methods, Events>, "call" | "state" | "onState" | "onSession"> & {
+    on(event: "inbox_changed", handler: () => void): () => void;
+};

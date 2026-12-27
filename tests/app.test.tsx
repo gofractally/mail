@@ -90,6 +90,29 @@ afterEach(() => {
 });
 
 describe("the inbox", () => {
+    it("shows newly synced letters and read markers without fetching Files again", async () => {
+        await draw();
+        plugin.inboxLetters = [letter(1, "alice", "At home", "Secret")];
+        plugin.synced();
+        await settle();
+        expect($(".row .subject")?.textContent).toBe("At home");
+        expect($(".row")?.hasAttribute("data-unread")).toBe(true);
+        plugin.inboxLetters[0].unread = false;
+        plugin.synced();
+        await settle();
+        expect($(".row")?.hasAttribute("data-unread")).toBe(false);
+        expect(plugin.count("cached_inbox")).toBe(2);
+        expect(plugin.count("inbox")).toBe(1);
+    });
+
+    it("can show fetched letters during a failed refresh", async () => {
+        plugin.inboxFails = new Error("offline");
+        plugin.inboxLetters = [letter(1, "alice", "Offline copy", "Secret")];
+        await draw();
+        expect($(".row .subject")?.textContent).toBe("Offline copy");
+        expect(plugin.calls.map((call) => call.method)).toEqual(["inbox", "cached_inbox"]);
+    });
+
     it("lists the letters with who wrote, the subject, how each begins and when", async () => {
         plugin.inboxLetters = [letter(1, "alice", "Lunch on Friday", "Shall we meet at noon?\nBring the map."), letter(2, "carol", "", "hello", { unread: false })];
         await draw();
@@ -143,7 +166,7 @@ describe("the inbox", () => {
 });
 
 describe("a letter", () => {
-    it("opens with its text as text, is marked read on the device, and signs nothing", async () => {
+    it("opens with its text as text, is marked read for the account, and signs nothing", async () => {
         const markup = '<img src=x onerror="alert(1)"> <b>bold</b> [link](javascript:alert(1))\n\nsecond paragraph';
         plugin.inboxLetters = [letter(1, "alice", "Lunch <i>on</i> Friday", markup)];
         await draw();
@@ -178,7 +201,7 @@ describe("a letter's own place", () => {
         expect(view()).toBe("letter");
         expect($(".letter")?.getAttribute("data-letter")).toBe(id(2));
         expect($(".letter h1")?.textContent).toBe("Maps");
-        // Opened: it is marked read on the device, that one and no other.
+        // Opened: it is marked read for the account, that one and no other.
         expect(plugin.calls.map((call) => call.method)).toEqual(["inbox", "mark_read"]);
         expect(plugin.calls[1].args).toEqual({ id: id(2) });
         expect($$(".row").map((row) => row.hasAttribute("data-unread"))).toEqual([true, false]);

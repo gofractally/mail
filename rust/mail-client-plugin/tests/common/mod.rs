@@ -461,6 +461,11 @@ impl World {
                             .push(format!("vault {user} {} {}", a.key.kind, a.items.len()));
                         psio::to_pssz(&self.people[user].decap(&a.key, &a.items))
                     }
+                    (HOST, "table_range") => {
+                        let a: args::table_range = psio::from_pssz(&envelope.body).unwrap();
+                        let store = self.devices.entry(user.to_string()).or_default();
+                        psio::to_pssz(&store.range(&a.table, &a.page).unwrap())
+                    }
                     (HOST, "table_get") => {
                         let a: args::table_get = psio::from_pssz(&envelope.body).unwrap();
                         let store = self.devices.entry(user.to_string()).or_default();

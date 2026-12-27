@@ -16,6 +16,8 @@ From the root of the Mail project, point `PSIBASE` at your SDK checkout and run
 python3 native/test.py --psibase "$PSIBASE"
 ```
 
+The [history tests](../rust/mail-client-plugin/tests/history.rs) exercise the real fetch and cryptographic operations against in-memory Files and disposable Vault keys. The harness passes the [multi-device scenario](../tests/devices.users.json) to this suite. It verifies the encrypted fixture, matching outbox digest and exact scoped Vault responses, offline opening, key substitution, tampering, wrong-account reads, locked Vault, warm invalidation and independent markers. The fixture contains only disposable test data. Never use a personal key or letter for a device scenario.
+
 The [badge tests](../rust/mail-client-plugin/tests/badge.rs) exercise the real plugin with simulated host calls. They check account isolation, unread counts, notification ordering, duplicate IDs, first-seen times, cache reuse and recovery from a locked Vault.
 
 The native suites cover sending, replies, permissions, malformed input, readable and hashed account names, file handling and CLI navigation. One upstream case about addressing a recipient by account number remains marked ignored while KeyRoots requires an account name.

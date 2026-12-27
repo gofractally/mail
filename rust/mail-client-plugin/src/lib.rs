@@ -17,7 +17,8 @@
 //!   files it was in, and to this account: compared as accounts, by number
 //!   ([`letters::is_for`]), since the service says a hashed sender by the
 //!   text of its number and the letter says it by name.
-//! - READ STATE is a table on the device. Opening signs nothing.
+//! - Fetched letters and read markers sync on the account’s devices.
+//!   Opening signs nothing. First-seen timestamps stay on each device.
 //! - THE BADGE ([`badge`]) is said from the inbox as it was last read,
 //!   which the plugin keeps in memory for the account signed in.
 //!
@@ -28,17 +29,18 @@
 pub use mail_client_api as api;
 
 pub mod badge;
+mod history;
 pub mod letters;
 pub mod seen;
 
 use api::{
-    ApiHandler, FirstSeen, Inbox, Message, Outbox, ReadState, Sent, MAX_READ, OWN_COPY, OWN_KEY,
+    ApiHandler, CachedLetter, FirstSeen, Inbox, Message, Outbox, ReadState, Sent, OWN_COPY, OWN_KEY,
 };
 use ipfs_client_api::{self as files, apps::WriteIf};
 use key_roots_client_api as roots;
 use psibase_client_plugin::badge as pcp_badge;
 use psibase_client_plugin::host::{self, AppKey, DecapItem, MAX_APP_ITEMS};
-use psibase_client_plugin::{envelope, kind, Error, Remote, Result, Table};
+use psibase_client_plugin::{envelope, kind, Error, Notify, Remote, Result, Row};
 use serde_json::Value;
 
 struct Mail;
@@ -237,17 +239,24 @@ async fn secrets(key: AppKey, context: &[u8], ephs: &[[u8; 33]]) -> Result<Vec<V
     Ok(out)
 }
 
-async fn read_ids(user: &str) -> Result<Vec<Vec<u8>>> {
-    Ok(Table::<ReadState>::new()
-        .get(&seen::key(user)?)
-        .await?
-        .map(|row| row.ids)
-        .unwrap_or_default())
-}
-
 /// THE INBOX OF `user`, READ: who left a notice, each one's file for this
 /// account from THEIR files, and what the vault opens of them.
-async fn read_inbox(user: &str) -> Result<Inbox> {
+async fn read_inbox(user: &str, refresh: bool) -> Result<Inbox> {
+    let mut history = history::History::load(user).await?;
+    let unopened = if refresh {
+        fetch(user, &mut history).await?
+    } else {
+        0
+    };
+    let mut found = history.messages().await?;
+    seen::order(user, seen::Folder::Inbox, &mut found, |letter| &letter.from).await?;
+    Ok(Inbox {
+        letters: letters::newest_first(found),
+        unopened,
+    })
+}
+
+async fn fetch(user: &str, history: &mut history::History) -> Result<u32> {
     // WHO LEFT A NOTICE, and each one's file for this account, from THEIR files.
     let mut boxes: Vec<(String, Vec<u8>)> = Vec::new();
     let mut unopened = 0u32;
@@ -262,6 +271,7 @@ async fn read_inbox(user: &str) -> Result<Inbox> {
                 outbox
                     .letters
                     .into_iter()
+                    .filter(|sealed| !history.known(&from, &sealed.to_box))
                     .map(|sealed| (from.clone(), sealed.to_box)),
             ),
             Err(_) => unopened += 1,
@@ -277,27 +287,19 @@ async fn read_inbox(user: &str) -> Result<Inbox> {
     let mut answered = secrets(AppKey::first_contact(), api::LETTER, &ephs)
         .await?
         .into_iter();
-    let read = read_ids(user).await?;
-    let mut found = Vec::new();
-    for ((from, _), part) in boxes.iter().zip(&parts) {
+    for ((from, sealed), part) in boxes.iter().zip(&parts) {
         let opened = part.and_then(|(_, boxed)| {
             let secret = answered.next()?;
             letters::open(&secret, api::LETTER, boxed)
         });
-        match opened.filter(|letter| letters::is_for(letter, from, user)) {
-            Some(letter) => {
-                let unread = !read.contains(&letter.id);
-                found.push(letters::message(&letter, unread));
+        if let Some(letter) = opened {
+            if history.received(user, from, sealed, letter)? {
+                continue;
             }
-            None => unopened += 1,
         }
+        unopened += 1;
     }
-    // (What orders them: never later than when this device first saw each.)
-    seen::order(user, seen::Folder::Inbox, &mut found, |letter| &letter.from).await?;
-    Ok(Inbox {
-        letters: letters::newest_first(found),
-        unopened,
-    })
+    Ok(unopened)
 }
 
 impl ApiHandler for Mail {
@@ -309,10 +311,28 @@ impl ApiHandler for Mail {
 
     async fn inbox(&self) -> Result<Inbox> {
         let user = own_view()?;
-        let inbox = read_inbox(&user).await?;
+        let inbox = read_inbox(&user, true).await?;
         // (The badge is said from this read; the event goes out only where the value is another.)
         badge::read(&user, &inbox)?;
         Ok(inbox)
+    }
+
+    async fn cached_inbox(&self) -> Result<Inbox> {
+        let user = own_view()?;
+        let inbox = read_inbox(&user, false).await?;
+        badge::read(&user, &inbox)?;
+        Ok(inbox)
+    }
+
+    async fn shared_changed(&self, table: String, keys: Vec<Vec<u8>>) -> Result<()> {
+        own_view()?;
+        if (table == CachedLetter::NAME || table == ReadState::NAME) && !keys.is_empty() {
+            // Never open Vault from an unsolicited callback. Only the
+            // app's active view may ask for local decrypted letters.
+            badge::forget();
+            api::events::api::Proxy(Notify::views()).inbox_changed();
+        }
+        Ok(())
     }
 
     async fn badge(&self) -> Result<pcp_badge::Badge> {
@@ -330,8 +350,15 @@ impl ApiHandler for Mail {
         // ONE READ WHEN IT STARTS FOR AN ACCOUNT: nothing is held of this account yet. Where it cannot be
         // read (the vault is locked, the node does not answer), the plugin knows nothing: 0 and no notices.
         if !badge::holds(&user) {
-            if let Ok(inbox) = read_inbox(&user).await {
-                badge::keep(&user, &inbox);
+            match read_inbox(&user, true).await {
+                Ok(inbox) => badge::keep(&user, &inbox),
+                Err(_) => {
+                    if let Ok(saved) = read_inbox(&user, false).await {
+                        if !saved.letters.is_empty() {
+                            badge::keep(&user, &saved);
+                        }
+                    }
+                }
             }
         }
         pcp_badge::answer(&user, badge::now(&user)?)
@@ -453,21 +480,7 @@ impl ApiHandler for Mail {
         let id = letters::unhex(&id)
             .filter(|id| id.len() == api::ID_LEN)
             .ok_or_else(|| Error::new("not a letter's id"))?;
-        let mut ids = read_ids(&user).await?;
-        if ids.contains(&id) {
-            return Ok(());
-        }
-        ids.push(id.clone());
-        if ids.len() > MAX_READ {
-            let over = ids.len() - MAX_READ;
-            ids.drain(..over);
-        }
-        Table::<ReadState>::new()
-            .put(&ReadState {
-                user: seen::key(&user)?,
-                ids,
-            })
-            .await?;
+        history::mark_read(&user, &id).await?;
         // (The letter no longer waits: the badge is one less.)
         badge::opened(&user, &letters::hex(&id))
     }
@@ -475,7 +488,7 @@ impl ApiHandler for Mail {
 
 psibase_client_plugin::export! {
     interfaces: [api::api::Tag, api::events::api::Tag],
-    tables: [ReadState, FirstSeen],
+    tables: [CachedLetter, ReadState, FirstSeen],
     dispatch: |m: psibase_client_plugin::Incoming| async move {
         api::api_dispatch(&Mail, &m.method, &m.body).await
     },

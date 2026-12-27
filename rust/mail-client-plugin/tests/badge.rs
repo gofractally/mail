@@ -407,11 +407,11 @@ fn the_inbox_is_read_once_for_the_badge_and_not_again_by(c: Cast) {
         c.bob,
         &[letter(c.alice, c.bob, id([0, 0, 0x10], 1), THEN_MS, "One")],
     );
-    // A module started new holds nothing of bob: it reads his inbox, once, in one ask of his vault.
+    // A module started new holds nothing of bob: one vault batch opens the inbox and another protects the new cache.
     assert_eq!(badge(&mut world, c.bob).count, 1);
     assert_eq!(
         (reads(&world), world.count(&format!("vault {} ", c.bob))),
-        (1, 1)
+        (1, 2)
     );
     assert_eq!(world.count("tx") + world.count("write"), 0);
     // Asked again, and again: answered from what is held. Nothing is read.
@@ -508,7 +508,7 @@ fn another_account_is_never_told_what_was_held_of_the_one_before_by(c: Cast) {
     );
     assert_eq!(
         (reads(&world), world.count(&format!("vault {} ", c.carol))),
-        (1, 1)
+        (1, 2)
     );
     // Nobody signs in after her: nothing is answered of anybody.
     world.sign_in("");
@@ -815,7 +815,7 @@ fn eight_letters_dated_ahead_do_not_keep_the_eight_places() {
 }
 
 #[test]
-fn when_a_letter_was_first_seen_is_kept_on_the_device_and_goes_with_the_letter() {
+fn when_a_letter_was_first_seen_stays_local_after_outbox_eviction() {
     for c in casts() {
         let mut world = World::with(&[c.alice, c.bob]);
         let far = letter(c.alice, c.bob, id([0, 0, 0x20], 2), u64::MAX, "From nowhen");
@@ -830,7 +830,10 @@ fn when_a_letter_was_first_seen_is_kept_on_the_device_and_goes_with_the_letter()
         );
         // Written down once: a second read that finds nothing new writes nothing.
         let writes = world.table_writes;
-        assert_eq!(writes, 1);
+        assert_eq!(
+            writes, 2,
+            "one batch for fetched letters and one for first-seen times"
+        );
         // A MODULE STARTED NEW, a day later: the letter is where it was first seen.
         world.now_ms = NOW_MS + 86_400_000;
         assert_eq!(
@@ -838,17 +841,22 @@ fn when_a_letter_was_first_seen_is_kept_on_the_device_and_goes_with_the_letter()
             ("From nowhen", u64::MAX, NOW_MS)
         );
         assert_eq!(world.table_writes, writes);
-        // THE LETTER IS GONE from the folder, and the read says so to the table.
+        // Outbox eviction no longer deletes a recipient's fetched copy or
+        // resets the local timestamp of a future-dated letter.
         put(&mut world, c.alice, c.bob, &[old.clone()]);
-        assert_eq!(order(&read(&mut world)), [("Old", THEN_MS, THEN_MS)]);
-        assert_eq!(world.table_writes, writes + 1);
-        // It comes back another day later: it is a letter first seen then.
+        assert_eq!(
+            order(&read(&mut world)),
+            [("From nowhen", u64::MAX, NOW_MS), ("Old", THEN_MS, THEN_MS),]
+        );
+        assert_eq!(world.table_writes, writes);
+        // Reappearance in Files cannot push the same letter to the top.
         world.now_ms = NOW_MS + 2 * 86_400_000;
         put(&mut world, c.alice, c.bob, &[far.clone(), old.clone()]);
         assert_eq!(
             order(&read(&mut world))[0],
-            ("From nowhen", u64::MAX, NOW_MS + 2 * 86_400_000)
+            ("From nowhen", u64::MAX, NOW_MS)
         );
+        assert_eq!(world.table_writes, writes);
     }
 }
 

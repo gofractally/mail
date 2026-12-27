@@ -10,8 +10,8 @@
 //!   letters the sender wrote to that account, the oldest first. The
 //!   file's name is made from the receiver's NUMBER ([`outbox_name`]).
 //! - On the chain: one notice for the pair (the service `mail`).
-//! - ON THE DEVICE ONLY: which letters were opened ([`ReadState`]), and
-//!   when the device first saw each letter ([`FirstSeen`]).
+//! - Shared by the account’s devices: encrypted fetched letters ([`CachedLetter`])
+//!   and one [`ReadState`] per opened ID. [`FirstSeen`] stays device-local.
 
 use psibase_client_plugin::interface;
 use psibase_client_plugin::names::AccountNumber;
@@ -95,17 +95,25 @@ pub struct Outbox {
     pub letters: Vec<Sealed>,
 }
 
-/// ON THE DEVICE ONLY: the letters the account opened here. Nothing of it
-/// is sent anywhere, so opening a letter signs nothing and tells nobody.
-/// The row is the account's BY ITS NUMBER, as [`FirstSeen`]'s is: what was
-/// opened is opened whichever way the host writes the account.
+/// An authenticated copy of one letter already fetched from its sender's
+/// file and opened successfully. The index is a digest of the two accounts
+/// and the letter ID. Opening the sealed PSSZ record requires the same
+/// account, network, Mail plugin scope and unlocked Vault.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PsszPack, PsszUnpack, ToPsszSchema, JsonText)]
+pub struct CachedLetter {
+    pub id: [u8; 32],
+    pub nonce: [u8; 32],
+    pub sealed: Vec<u8>,
+}
+psibase_client_plugin::table!(CachedLetter as "shared/v1/CachedLetter", persistent, [u8; 32], |row| row.id);
+
+/// One immutable read marker per letter ID. Different devices can mark
+/// different letters while offline without replacing each other's lists.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PsszPack, PsszUnpack, ToPsszSchema, JsonText)]
 pub struct ReadState {
-    /// The text of the account's number.
-    pub user: String,
-    pub ids: Vec<Vec<u8>>,
+    pub id: [u8; 32],
 }
-psibase_client_plugin::table!(ReadState as "Read", persistent, String, |row| row.user.clone());
+psibase_client_plugin::table!(ReadState as "shared/v1/ReadState", persistent, [u8; 32], |row| row.id);
 
 /// A letter and when this device first saw it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PsszPack, PsszUnpack, ToPsszSchema, JsonText)]
@@ -132,8 +140,7 @@ pub struct Seen {
 /// the account's BY ITS NUMBER (`user`: the text of the number), whichever
 /// way the host writes the account. Two devices of one account first see a
 /// letter at different moments: for a letter whose own time is not
-/// believed, they may order it differently (as each has its own
-/// [`ReadState`]).
+/// believed, they may order it differently.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PsszPack, PsszUnpack, ToPsszSchema, JsonText)]
 pub struct FirstSeen {
     /// The text of the account's number.
@@ -142,9 +149,6 @@ pub struct FirstSeen {
     pub sent: Vec<Seen>,
 }
 psibase_client_plugin::table!(FirstSeen as "FirstSeen", persistent, String, |row| row.user.clone());
-
-/// The most ids a device remembers as read: past it the oldest are forgotten.
-pub const MAX_READ: usize = 4096;
 
 /// A letter as a view shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PsszPack, PsszUnpack, ToPsszSchema, JsonText)]
@@ -164,7 +168,7 @@ pub struct Message {
     pub order_ms: u64,
     /// The id of the letter it answers; empty: none.
     pub in_reply_to: String,
-    /// Not opened on this device yet (a letter of the inbox; always false for one the account sent).
+    /// No shared read marker yet. Always false for sent mail.
     pub unread: bool,
 }
 
@@ -203,8 +207,13 @@ interface! {
         fn login(user: String, service: String, chain: String);
 
         /// The letters written to the signed-in account, opened by its
-        /// vault. Signs nothing and sends nothing.
+        /// vault, combined with previously fetched history. Signs nothing.
         fn inbox() -> Inbox;
+        /// Fetched history alone. Requires Vault and no connection to Files or a node.
+        fn cached_inbox() -> Inbox;
+        /// A local table commit from another device. Invalidate the open
+        /// view without opening Vault or reading files from this callback.
+        fn shared_changed(table: String, keys: Vec<Vec<u8>>);
         /// The letters the signed-in account wrote, from its own files,
         /// the newest first. Signs nothing.
         fn sent() -> Vec<Message>;
@@ -214,12 +223,12 @@ interface! {
         /// transactions of the account (the notice, then the file), each
         /// later one is one (the file).
         fn send(to: String, subject: String, body: String, in_reply_to: String) -> Sent;
-        /// The letter was opened on this device. Kept on the device only.
+        /// Remember a read marker on this account’s devices. No receipt to the sender.
         fn mark_read(id: String);
         /// What waits for the person in Mail, for the app's icon
         /// (`psibase_client_plugin::badge`). `count`: the letters of the
         /// inbox that were opened by the vault and not yet opened by the
-        /// person on this device. A notice for each of the newest of them:
+        /// person on a synced device. A notice for each of the newest of them:
         /// who wrote it and its subject. As of the last time the inbox was
         /// read: nothing tells the plugin of a new letter. Nothing read
         /// yet, or it could not be read: 0 and no notices. Answered to this
@@ -234,6 +243,8 @@ pub mod events {
         pub trait Api = "mail.events" {
             /// What `badge()` answers is another value now: the whole of it.
             fn badge_changed(badge: psibase_client_plugin::badge::Badge);
+            /// A synced letter or read marker changed. Re-read the local history.
+            fn inbox_changed();
         }
     }
 }
