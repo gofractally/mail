@@ -1,0 +1,24 @@
+account = "mail"
+
+[service]
+source = "rust/mail"
+
+[query]
+source = "rust/r-mail"
+
+[plugin]
+source = "rust/mail-client-plugin"
+
+[cli]
+source = "rust/mail-cli-view"
+
+[pages]
+source = "site"
+entry = "ui/src/main.tsx"
+single-page = true
+
+[pages.policy]
+frame-src = "supervisor.{{root}}"
+
+[dependencies]
+"key-roots" = "Find the recipient’s public key to seal a letter."

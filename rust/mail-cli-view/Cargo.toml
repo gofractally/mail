@@ -1,0 +1,15 @@
+[package]
+name = "mail-cli-view"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+psio = "*"
+psibase_client_plugin = "*"
+mail-client-api = { path = "../mail-client-api" }
+ratatui = "*"

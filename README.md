@@ -5,7 +5,7 @@ Read, write and reply to letters between accounts in Home. A sender’s Files ho
 ## Work in PsiDE
 
 1. Open this repository as a project with the PsiDE system SDK. Choose **Build** to compile the service, query service, client plugin, terminal view and React page from this checkout.
-2. Open **Tests**. Run all 21 cases or select a suite or case. These use the browser DOM and an in-memory plugin. They need neither a chain nor a signed-in account.
+2. Choose **Tests** → **Run all** or run `psidk test .` for all 21 browser tests. Use `psidk test . --list` to find names for `--suite` or `--case`. These use the browser DOM and an in-memory plugin. They need neither a chain nor a signed-in account.
 3. For the live app, deploy the network package to your development chain and open Mail inside **Home**. Sign in with an account that can use Files and has a key registered in KeyRoots. Opening Mail directly hands the tab back to Home.
 
 The browser suites exercise the inbox, composing, replies, pending sends, error handling, read state, polling, account formatting, field limits, date rendering, page entry and styles. The Rust tests cover actual sealing and opening, the plugin, CLI and notice service. See [additional tests](native/README.md).
@@ -17,12 +17,12 @@ The browser suites exercise the inbox, composing, replies, pending sends, error 
 | Notice actions and signed-in queries | `rust/mail`, `rust/r-mail` |
 | Typed client API, plugin and terminal | `rust/mail-client-api`, `rust/mail-client-plugin`, `rust/mail-cli-view` |
 | Page and startup assets | `ui/src`, `ui/common`, `site` |
-| Browser test entry | `tests/pside.json`, `tests/web.ts` |
+| Browser test entry | [tests/suite.json](tests/suite.json), [tests/web.ts](tests/web.ts) |
 | App Store listing | `profile.json`, `appstore` |
 
 ## Dependencies
 
-`pside.json` declares the build units and their dependency order. `pside.lock` pins the compiler kit. Use PsiDE’s **Dependencies** view for the network interfaces under `deps/` and their hashes in `dependencies.lock`. Review any schema changes before refreshing pins. `network.json` lists installation prerequisites. The client asks Files to store and retrieve letters and KeyRoots to look up the recipient’s key. The service checks recipients with Accounts.
+`app.toml` declares the application targets. `pside.lock` pins the compiler kit. Use PsiDE’s **Dependencies** view for the network interfaces under `deps/` and their hashes in `dependencies.lock`. Review any schema changes before refreshing pins. `network.json` lists installation prerequisites. The client asks Files to store and retrieve letters and KeyRoots to look up the recipient’s key. The service checks recipients with Accounts.
 
 The initial sources come from [Psibase Mail](https://github.com/gofractally/psibase/tree/dcea9c728f779e3fd1c2b515b4c639d3470f5dba/packages/user/Mail). The checkout also includes that revision’s `psibase_app_keys` library, KeyRoots, Ipfs and XFiles client APIs and CommonApi’s field and preference helpers. The preference bootstrap in `site/preferences.js` runs before the first render. React and the Home client library come from the locked SDK. The query schema in `rust/r-mail/query.graphql` is the Mail package’s schema.
 
@@ -32,7 +32,7 @@ Mail currently sends to a single account by name. It has no attachment picker or
 
 Read the [Mail API guide](docs/API.md) for the client calls, transaction permissions, notice queries and storage limits.
 
-The optional command-line check uses Node.js 22 or newer and the same strict compiler and declarations as PsiDE. Set `PSIDE_SDK` to the directory containing `pside.mjs` and `typecheck.mjs`. A standalone checkout can use the SDK installed with PsiDE. No npm install is required.
+The optional command-line check uses Node.js 22 or newer and the same strict compiler and declarations as PsiDE. Set `PSIDE_SDK` to the matching SDK’s `ide/` directory containing `typecheck.mjs`. A standalone checkout can use the SDK installed with PsiDE. No npm install is required.
 
 ```sh
 node tools/check.mjs "$PSIDE_SDK"

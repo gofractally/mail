@@ -1,0 +1,19 @@
+[package]
+name = "mail-client-plugin"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+psio = "*"
+psibase_client_plugin = "*"
+mail-client-api = { path = "../mail-client-api" }
+key-roots-client-api = { path = "../key-roots-client-api" }
+psibase_app_keys = { path = "../psibase_app_keys" }
+ipfs-client-api = { path = "../ipfs-client-api" }
+serde_json = "*"
+psibase_names = "*"
