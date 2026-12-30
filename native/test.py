@@ -1,6 +1,7 @@
 """Run Mail's Rust tests in a disposable copy of the pinned Psibase SDK."""
 import argparse
 import os
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,7 +31,7 @@ def replace(source, target):
     shutil.copytree(source, target)
 
 
-def stage(temp, platform, psio):
+def stage(temp, platform, psio, inputs):
     root = temp / "platform"
     export(platform, PSIBASE, root, "packages", "rust", "external/psizam-artifact-codec",
            "apps", "APPS.toml")
@@ -48,17 +49,17 @@ def stage(temp, platform, psio):
         ("ipfs-client-api", "../Ipfs/client-plugin/api"),
         ("xfiles-client-api", "../../local/XFiles/client/api"),
     ]:
-        source = ROOT / "rust" / unit
+        source = inputs.crate(unit)
         replace(source / "src", app / crate / "src")
         if unit in ("mail-client-plugin", "mail-cli-view"):
             replace(source / "tests", app / crate / "tests")
         for schema in ("schema.bin", "schema.graphql"):
-            if (app / crate / schema).is_file():
+            if (source / schema).is_file():
                 shutil.copyfile(source / schema, app / crate / schema)
+    inputs.link(workspace, {"KeyRoots/client-plugin/api": ["contacts-key-schema"]})
     replace(ROOT / "appstore", app / "listing/appstore")
     shutil.copyfile(ROOT / "profile.json", app / "listing/profile.json")
-    for setting in ("_csp", "_spa"):
-        shutil.copyfile(ROOT / "site" / setting, app / "site-settings" / setting)
+    # app.toml now generates _csp and _spa. Keep the pinned test package settings.
     # psitest uses a local chain. The package expects these paths even
     # though the tests exercise the service and its query API only.
     for folder in ("ui/dist", "client-plugin/dist"):
@@ -76,13 +77,22 @@ def main():
     mode.add_argument("--home", type=int, metavar="HTTPS_PORT", help="Run the live Home walk on a disposable test network")
     parser.add_argument("--cargo-psibase", default="cargo-psibase")
     parser.add_argument("--psitest", default="psitest")
+    parser.add_argument("--source", type=Path, help="Directory of provider CIDs or materialized library roots")
+    parser.add_argument("--psidk", default="psidk", help="Path to the matching CID-aware SDK")
+    parser.add_argument("--psinet", type=Path, help="Psinet checkout, defaults to PSIBASE/..")
     args = parser.parse_args()
+    psinet = args.psinet or args.psibase.resolve().parent
+    helper = psinet / "tools/native-workspace.py"
+    if not helper.is_file():
+        parser.error("Use --psinet to select the Psinet native test adapter")
+    fixture = runpy.run_path(str(helper))["Fixture"]
     with TemporaryDirectory(prefix="mail-tests-") as scratch:
         temp = Path(scratch)
+        inputs = fixture(ROOT, temp, args.psidk, args.source)
         target = Path(os.environ.get("CARGO_TARGET_DIR", temp / "target")).resolve()
         if target.is_relative_to(ROOT):
             parser.error("choose CARGO_TARGET_DIR outside Mail")
-        workspace = stage(temp, args.psibase, args.psio or args.psibase / "external/psio")
+        workspace = stage(temp, args.psibase, args.psio or args.psibase / "external/psio", inputs)
         env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST)
         if args.home is not None:
             command = ["node", "Mail/e2e/tonight.mjs", str(args.home)]

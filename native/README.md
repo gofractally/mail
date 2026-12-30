@@ -6,6 +6,8 @@ Use these checks for the Rust plugin, terminal and service. PsiDE’s **Tests** 
 
 Install Python 3.12 or later, Git and Rust 1.100.0. Use a Psibase Git checkout containing `dcea9c728f779e3fd1c2b515b4c639d3470f5dba` and a PSIO checkout containing `c9504032f069cdb49c6d6b7f6cf6a7add4a0413d`. The harness locates PSIO at `$PSIBASE/external/psio` by default. Set `--psio` to choose another checkout.
 
+**Native prerequisite** — Even with `--source`, the runner needs Psinet’s `tools/native-workspace.py` and `tools/app-deps.py`. For a standalone clone, pass `--psinet /path/to/psinet` unless Psibase is checked out at `psinet/psibase`. By default it reads the exact provider commits from the local Psinet mirrors. To supply the libraries yourself, use `--source DIR` with a directory of CID folders or a project containing `libraries/`. Pin verification runs in a temporary cache using `psidk` on PATH or `--psidk /path/to/psidk`.
+
 The harness exports both revisions into a temporary directory and replaces the Rust unit sources, integration suites and schemas with this project’s files. Cargo uses the platform’s pinned dependency graph. A first run may need network access to fetch crates. Set `CARGO_TARGET_DIR` outside this repository to keep a compilation cache.
 
 ## Native client tests

@@ -12,8 +12,8 @@ crate-type = ["cdylib", "rlib"]
 psio = "*"
 psibase_client_plugin = "*"
 mail-client-api = { path = "../mail-client-api" }
-key-roots-client-api = { path = "../key-roots-client-api" }
-psibase_app_keys = { path = "../psibase_app_keys" }
-ipfs-client-api = { path = "../ipfs-client-api" }
+key-roots-client-api = { path = "../../libraries/key-roots-client-api" }
+psibase_app_keys = { path = "../../libraries/psibase_app_keys" }
+ipfs-client-api = { path = "../../libraries/ipfs-client-api" }
 serde_json = "*"
 psibase_names = "*"
