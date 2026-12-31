@@ -31,7 +31,7 @@ use api::{ApiHandler, Inbox, Message, Outbox, ReadState, Sent, MAX_READ, OWN_COP
 use ipfs_client_api as files;
 use key_roots_client_api as roots;
 use psibase_client_plugin::host::{self, AppKey, DecapItem, MAX_APP_ITEMS};
-use psibase_client_plugin::{envelope, kind, Error, Remote, Result, Table};
+use psibase_client_plugin::{envelope, kind, method, Error, Remote, Result, Table};
 use serde_json::Value;
 
 struct Mail;
@@ -364,7 +364,7 @@ impl ApiHandler for Mail {
         // shows nothing, and the next send finds the notice there. (The other order could store a letter twice.)
         if !read_noticed(&host::query(noticed_query(&to)).await?)? {
             let mut transaction = host::transaction();
-            transaction.add("notify", notify_action(&to)?);
+            transaction.add(method!("notify"), notify_action(&to)?);
             transaction.submit().await?;
         }
         // THE FILE for this receiver, with the letter added: one write.
